@@ -232,7 +232,7 @@ class MiniMaxVideoGenProvider(VideoGenProvider):
     def capabilities(self) -> Dict[str, Any]:
         return {
             "modalities": ["text", "image"],
-            "aspect_ratios": list(DEFAULT_ASPECT_RATIO),
+            "aspect_ratios": ["16:9", "9:16", "1:1", "4:3", "3:4"],
             "resolutions": ["768p", "1080p", "512p", "720p"],
             "max_duration": 10,
             "min_duration": 6,
@@ -336,18 +336,18 @@ class MiniMaxVideoGenProvider(VideoGenProvider):
         else:
             dur = 6
 
-        # Resolution: config > kwarg > default based on model
+        # Resolution: config > kwarg > model default
         res = cfg.get("resolution", "")
-        if not res:
-            res = resolution or ""
+        if not res and isinstance(resolution, str) and resolution.strip():
+            res = resolution.strip()
         # Normalize to MiniMax format (e.g. "720p" -> "720P")
-        if res and not res.endswith("P"):
-            res = res.upper().replace("P", "P") if "P" not in res.upper() else res.upper()
+        if res:
+            res = res.upper()
+            if not res.endswith("P"):
+                res = res + "P"
         if not res:
-            # Hailuo-2.3 defaults to 768P, older models to 720P
-            if "Hailuo-2.3" in model_id:
-                res = "768P"
-            elif "Hailuo-02" in model_id:
+            # Hailuo-2.3/02 default to 768P, older models to 720P
+            if "Hailuo" in model_id:
                 res = "768P"
             else:
                 res = "720P"
