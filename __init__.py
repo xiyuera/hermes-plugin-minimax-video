@@ -336,9 +336,13 @@ class MiniMaxVideoGenProvider(VideoGenProvider):
         else:
             dur = 6
 
-        # Resolution: config > kwarg > model default
+        # Resolution: config > explicit kwarg (non-default) > model default.
+        # The tool layer always passes resolution=DEFAULT_RESOLUTION ("720p")
+        # even when the user didn't pick one, so we only honour the kwarg when
+        # it differs from the default.  This prevents sending "720P" to models
+        # like Hailuo-2.3 that only support 768P/1080P.
         res = cfg.get("resolution", "")
-        if not res and isinstance(resolution, str) and resolution.strip():
+        if not res and isinstance(resolution, str) and resolution.strip() and resolution.strip() != DEFAULT_RESOLUTION:
             res = resolution.strip()
         # Normalize to MiniMax format (e.g. "720p" -> "720P")
         if res:
