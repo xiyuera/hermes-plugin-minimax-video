@@ -2,7 +2,7 @@
 
 Video generation plugin for [Hermes Agent](https://github.com/NousResearch/hermes-agent) using [MiniMax](https://platform.minimax.io) Hailuo models.
 
-Brings MiniMax's Hailuo video models to Hermes's `video_generate` tool. Supports text-to-video, image-to-video, and subject-reference-to-video generation.
+Brings MiniMax's Hailuo video models to Hermes's `video_generate` tool. Supports text-to-video, image-to-video, subject-reference-to-video, and `MiniMax-H3` (Video Generation V2: text/image/video/audio content, frame control, 768P/2K, 4-15s).
 
 ## Models
 
@@ -12,6 +12,7 @@ Brings MiniMax's Hailuo video models to Hermes's `video_generate` tool. Supports
 | `MiniMax-Hailuo-2.3-Fast` | I2V | Faster I2V variant. 768P/1080P, 6 or 10s. |
 | `MiniMax-Hailuo-02` | T2V, I2V | Previous gen. 512P/768P/1080P, 6 or 10s. Camera control. |
 | `S2V-01` | S2V | Subject-reference-to-video: animate a character from reference images. |
+| `MiniMax-H3` | T2V, I2V, ref | Video Generation V2: `content` list with text + image/video/audio references, first/last frame, native audio, 768P/2K, 4-15s, ratios up to 21:9. |
 
 Older models (`T2V-01`, `T2V-01-Director`, `I2V-01`, `I2V-01-Director`, `I2V-01-live`) are also supported -- pass them as the `model` parameter.
 
@@ -41,8 +42,8 @@ video_gen:
 | Key | Default | Description |
 |-----|---------|-------------|
 | `api` | `https://api.minimax.io` | MiniMax API base URL |
-| `key_env` | `MINIMAX_API_KEY` | Name of the env var holding your API key |
-| `model` | `MiniMax-Hailuo-2.3` | Default model for T2V and I2V |
+| `key_env` | `MINIMAX_API_KEY` | Name of the env var holding your API key — set it to `MINIMAX_CN_API_KEY` and `api: https://api.minimaxi.com` for the China platform |
+| `model` | `MiniMax-Hailuo-2.3` | Default model for T2V and I2V; set `MiniMax-H3` to use the V2 API |
 | `model_s2v` | `S2V-01` | Model for subject-reference-to-video |
 | `resolution` | `768P` (Hailuo-2.3/02), `720P` (others) | Video resolution |
 | `prompt_optimizer` | `true` | Auto-optimize prompts |

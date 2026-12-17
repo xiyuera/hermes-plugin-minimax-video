@@ -72,9 +72,12 @@ _MODELS = [
         "id": "MiniMax-Hailuo-2.3",
         "display": "MiniMax Hailuo 2.3",
         "speed": "~2-3 min",
-        "strengths": "Latest text-to-video and image-to-video with camera control. 768P/1080P, 6 or 10s.",
+        "strengths": "Text-to-video and image-to-video with camera control. 768P/1080P, 6 or 10s.",
         "price": "PAYG / token plan",
         "modalities": ["text", "image"],
+        "min_duration": 6,
+        "max_duration": 10,
+        "resolutions": ["768p", "1080p"],
     },
     {
         "id": "MiniMax-Hailuo-2.3-Fast",
@@ -83,6 +86,9 @@ _MODELS = [
         "strengths": "Faster image-to-video variant of Hailuo 2.3. 768P/1080P, 6 or 10s.",
         "price": "PAYG / token plan",
         "modalities": ["image"],
+        "min_duration": 6,
+        "max_duration": 10,
+        "resolutions": ["768p", "1080p"],
     },
     {
         "id": "MiniMax-Hailuo-02",
@@ -91,6 +97,9 @@ _MODELS = [
         "strengths": "Previous-gen text-to-video and image-to-video. 512P/768P/1080P, 6 or 10s.",
         "price": "PAYG / token plan",
         "modalities": ["text", "image"],
+        "min_duration": 6,
+        "max_duration": 10,
+        "resolutions": ["512p", "768p", "1080p"],
     },
     {
         "id": "S2V-01",
@@ -99,6 +108,20 @@ _MODELS = [
         "strengths": "Subject-reference-to-video: animate a character from reference images.",
         "price": "PAYG / token plan",
         "modalities": ["image"],
+        "min_duration": 6,
+        "max_duration": 10,
+        "resolutions": ["720p"],
+    },
+    {
+        "id": "MiniMax-H3",
+        "display": "MiniMax H3 (Video V2)",
+        "speed": "~2-5 min",
+        "strengths": "Text/image/video/audio-to-video, frame control, up to 9 reference images + 3 videos + 3 audios, native audio, 768P/2K, 4-15s, ratios adaptive/21:9/16:9/4:3/1:1/3:4/9:16",
+        "price": "PAYG / token plan",
+        "modalities": ["text", "image", "video", "audio"],
+        "min_duration": 4,
+        "max_duration": 15,
+        "resolutions": ["768p", "2k"],
     },
 ]
 
@@ -230,6 +253,23 @@ class MiniMaxVideoGenProvider(VideoGenProvider):
         return _DEFAULT_MODEL
 
     def capabilities(self) -> Dict[str, Any]:
+        model_id = self._configured_model()
+        if model_id == "MiniMax-H3":
+            return {
+                "modalities": ["text", "image", "video", "audio"],
+                "aspect_ratios": ["16:9", "9:16", "1:1", "4:3", "3:4"],
+                "resolutions": ["768p", "2k"],
+                "max_duration": 15,
+                "min_duration": 4,
+                "supports_audio": True,
+                "supports_negative_prompt": False,
+                "supports_end_image": True,
+                "supports_seed": False,
+                "max_reference_images": 9,
+                "max_reference_videos": 3,
+                "max_reference_audios": 3,
+                "accepts_local_image_paths": True,
+            }
         return {
             "modalities": ["text", "image"],
             "aspect_ratios": ["16:9", "9:16", "1:1", "4:3", "3:4"],
@@ -241,16 +281,20 @@ class MiniMaxVideoGenProvider(VideoGenProvider):
             "max_reference_images": 1,
         }
 
+    def _configured_model(self) -> str:
+        cfg = _load_config()
+        return str(cfg.get("model") or "").strip() or _DEFAULT_MODEL
+
     def get_setup_schema(self) -> Dict[str, Any]:
         return {
             "name": "MiniMax (Hailuo)",
             "badge": "api-key",
-            "tag": "Hailuo video models via MiniMax platform",
+            "tag": "Hailuo 2.3 / Hailuo-02 / S2V-01 / MiniMax-H3 via MiniMax platform",
             "env_vars": [
                 {
-                    "key": "MINIMAX_PAYG_KEY",
-                    "prompt": "MiniMax API key (PAYG)",
-                    "url": "https://platform.minimax.io/user-center/basic-information/interface-key",
+                    "key": _resolve_key_env(_load_config()),
+                    "prompt": "MiniMax API key (or set video_gen.minimax.key_env)",
+                    "url": "https://platform.minimaxi.com/user-center/basic-information/interface-key",
                 },
             ],
         }
@@ -294,6 +338,18 @@ class MiniMaxVideoGenProvider(VideoGenProvider):
                 ),
                 error_type="missing_credentials",
                 provider=self.name,
+            )
+
+        # MiniMax-H3 (Video Generation V2): different schema + endpoints (/v2/video_generation).
+        cfg_model = str(model or cfg.get("model") or _DEFAULT_MODEL).strip()
+        if cfg_model == "MiniMax-H3" or (model or "") == "MiniMax-H3":
+            return self._generate_h3(
+                prompt=prompt, model_id="MiniMax-H3", image_url=image_url,
+                reference_image_urls=reference_image_urls,
+                reference_video_urls=kwargs.get("reference_video_urls"),
+                reference_audio_urls=kwargs.get("reference_audio_urls"),
+                end_image_url=kwargs.get("end_image_url"),
+                duration=duration, aspect_ratio=aspect_ratio, resolution=resolution, cfg=cfg,
             )
 
         # Determine mode from inputs
@@ -553,6 +609,115 @@ class MiniMaxVideoGenProvider(VideoGenProvider):
                 "file_id": str(file_id),
                 "resolution": res,
             },
+        )
+
+
+    # ------------------------------------------------------------------
+    # MiniMax-H3 (Video Generation V2)
+    # ------------------------------------------------------------------
+
+    def _generate_h3(self, *, prompt: str, model_id: str, image_url: Optional[str],
+                     reference_image_urls: Optional[List[str]],
+                     reference_video_urls: Optional[List[str]],
+                     reference_audio_urls: Optional[List[str]],
+                     end_image_url: Optional[str], duration: Optional[int],
+                     aspect_ratio: str, resolution: str, cfg: Dict[str, Any]) -> Dict[str, Any]:
+        """Video Generation V2: POST /v2/video_generation, poll /v2/query/video_generation/<id>."""
+        api_key = os.environ.get(_resolve_key_env(cfg), "").strip()
+        if not api_key:
+            return error_response(error=f"{_resolve_key_env(cfg)} not set", error_type="missing_credentials",
+                                  provider=self.name, model=model_id, prompt=prompt)
+
+        aspect_map = {"landscape": "16:9", "square": "1:1", "portrait": "9:16"}
+        ratio = aspect_map.get(str(aspect_ratio or "").strip().lower(), str(aspect_ratio or "").strip())
+        if ratio not in ("adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"):
+            ratio = "16:9"
+
+        content: List[Dict[str, Any]] = [{"type": "text", "text": prompt}]
+        if image_url:
+            content.append({"type": "image_url", "image_url": {"url": _normalize_source(image_url)},
+                            "role": "first_frame"})
+        if end_image_url:
+            content.append({"type": "image_url", "image_url": {"url": _normalize_source(end_image_url)},
+                            "role": "last_frame"})
+        for src in (reference_image_urls or []):
+            content.append({"type": "image_url", "image_url": {"url": _normalize_source(src)},
+                            "role": "reference_image"})
+        for src in (reference_video_urls or []):
+            content.append({"type": "video_url", "video_url": {"url": src}, "role": "reference_video"})
+        for src in (reference_audio_urls or []):
+            content.append({"type": "audio_url", "audio_url": {"url": src}, "role": "reference_audio"})
+
+        # H3 video: 4-15s; 768P or 2K only
+        res_raw = str(resolution or "").strip().upper()
+        if res_raw in ("2K", "2048P"):
+            res = "2K"
+        else:
+            res = "768P"
+        dur = int(duration) if duration else 5
+        dur = max(4, min(15, dur))
+
+        payload: Dict[str, Any] = {
+            "model": "MiniMax-H3",
+            "content": content,
+            "resolution": res,
+            "duration": dur,
+            "ratio": ratio,
+        }
+        base = _resolve_api(cfg)
+        try:
+            import requests
+            r = requests.post(f"{base}/v2/video_generation",
+                              headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                              json=payload, timeout=60)
+            r.raise_for_status()
+            submit = r.json()
+        except Exception as exc:
+            logger.debug("MiniMax H3 video submit failed", exc_info=True)
+            return error_response(error=f"MiniMax H3 submit failed: {exc}", error_type="api_error",
+                                  provider=self.name, model=model_id, prompt=prompt)
+
+        task_id = submit.get("task_id") or (submit.get("data") or {}).get("task_id")
+        if not task_id:
+            br = submit.get("base_resp", {}) or {}
+            return error_response(error=str(br.get("status_msg") or "MiniMax H3 did not return a task_id"),
+                                  error_type="empty_response", provider=self.name, model=model_id, prompt=prompt)
+
+        deadline = time.monotonic() + 900.0
+        status, video_url = "", None
+        try:
+            import requests
+            while status not in ("succeeded", "failed", "cancelled", "expired"):
+                if time.monotonic() > deadline:
+                    return error_response(error=f"MiniMax H3 timed out (task {task_id})", error_type="timeout",
+                                          provider=self.name, model=model_id, prompt=prompt)
+                time.sleep(5)
+                pr = requests.get(f"{base}/v2/query/video_generation/{task_id}",
+                                  headers={"Authorization": f"Bearer {api_key}"}, timeout=30)
+                pr.raise_for_status()
+                pj = pr.json()
+                task = pj.get("task") or pj
+                status = str(task.get("status") or "").lower()
+                video_url = (task.get("content") or {}).get("url") or task.get("url")
+        except Exception as exc:
+            logger.debug("MiniMax H3 poll failed", exc_info=True)
+            return error_response(error=f"MiniMax H3 poll failed: {exc}", error_type="api_error",
+                                  provider=self.name, model=model_id, prompt=prompt)
+
+        if status != "succeeded" or not video_url:
+            return error_response(error=f"Video generation {status or 'failed'}", error_type="generation_failed",
+                                  provider=self.name, model=model_id, prompt=prompt)
+
+        try:
+            video_ref = str(save_url_video(video_url, prefix="minimax_MiniMax_H3"))
+        except Exception:
+            video_ref = video_url
+
+        modality = "image" if (image_url or reference_image_urls) else "text"
+        return success_response(
+            video=video_ref, model=model_id, prompt=prompt, modality=modality,
+            aspect_ratio=aspect_ratio, duration=dur, provider=self.name,
+            extra={"task_id": str(task_id), "resolution": res},
         )
 
 
